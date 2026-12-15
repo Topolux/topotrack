@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "topotrack"
+dynamic = ["version"]
+description = "Metric football tracking from a single fixed camera: pitch calibration, player and ball tracking, bird's-eye maps."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Cemali Altuntas" }]
+requires-python = ">=3.10"
+keywords = ["football", "soccer", "tracking", "camera calibration", "sports analytics", "computer vision"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "opencv-python-headless>=4.8",
+    "pyarrow>=14",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+topotrack = "topotrack.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Topolux/topotrack"
+Issues = "https://github.com/Topolux/topotrack/issues"
+
+[tool.hatch.version]
+path = "src/topotrack/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/topotrack"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]
+ignore = ["E741"]

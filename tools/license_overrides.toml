@@ -1,0 +1,16 @@
+# Licenses checked by hand at the source, for packages whose metadata is unclear,
+# and reviewed exceptions to the allowlist in tools/check_licenses.py.
+#
+# Every entry needs "license" and "reason". "accepted_exception = true" accepts a
+# license that is not on the allowlist. Use it only after review, and never for
+# GPL, LGPL or AGPL packages.
+
+[package.certifi]
+license = "MPL-2.0"
+accepted_exception = true
+reason = "CA bundle pulled in by requests. Used unmodified; MPL-2.0 is file-level copyleft and places no terms on Topotrack code."
+
+[package.tqdm]
+license = "MPL-2.0 AND MIT"
+accepted_exception = true
+reason = "Progress bar pulled in by rfdetr. Used unmodified; MPL-2.0 is file-level copyleft and places no terms on Topotrack code."
