@@ -9,7 +9,8 @@ Datasets fall into two tiers:
   to train model weights that are shipped with Topotrack.
 - **Evaluation tier.** Research-only data, or data whose license is unclear. It may
   be used to measure accuracy and in papers. It is never used to train shipped weights.
-  Evaluation code that uses it lives under `topotrack.eval`, never in training scripts.
+  Evaluation code that uses it lives in `topotrack.evaluate`, never in training scripts.
+  See [EVALUATION.md](EVALUATION.md).
 
 | Dataset | Content | Camera | License and access | Tier |
 |---|---|---|---|---|

@@ -124,6 +124,16 @@ Distances come from the smoothed positions, and steps faster than 12 m/s are cli
 One person can get several tracks when they are lost for a while, so per-track numbers
 can be split across tracks.
 
+## Evaluate
+
+```bash
+topotrack evaluate results/tracks.parquet --mot-gt gt.txt --pitch-gt positions.json
+```
+
+compares tracks with ground truth boxes and pitch positions (HOTA, MOTA, IDF1 and the
+position error in meters). [EVALUATION.md](EVALUATION.md) explains how to run it on
+SoccerTrack v2 and gives the results of the synthetic benchmark.
+
 ## Pitch coordinates
 
 The origin is the center spot. The x axis runs along the touchlines, the y axis along
