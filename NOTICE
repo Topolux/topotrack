@@ -1,0 +1,31 @@
+Topotrack
+Copyright 2026 Cemali Altuntas
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components
+----------------------
+
+Topotrack depends on, but does not bundle, the following packages. They are
+installed from their own distributions under their own licenses:
+
+- NumPy (BSD-3-Clause)
+- SciPy (BSD-3-Clause)
+- OpenCV, via opencv-python-headless (Apache-2.0). The opencv-python-headless
+  wheels published on PyPI include FFmpeg libraries for video decoding. Those
+  libraries are built as shared libraries under the LGPL-2.1-or-later and are
+  distributed by the OpenCV wheel project, not by Topotrack. See
+  https://github.com/opencv/opencv-python#licensing for details.
+- Apache Arrow, via pyarrow (Apache-2.0)
+
+Optional components (installed only with the "detect" extra):
+
+- RF-DETR (Apache-2.0). Only the Apache-2.0 licensed model sizes (Nano, Small,
+  Medium, Large) are supported. Other sizes use a different, non-permissive
+  license and are rejected by Topotrack.
+- PyTorch and torchvision (BSD-3-Clause). GPU builds of PyTorch pull in NVIDIA
+  CUDA runtime packages, which are covered by the NVIDIA software license and
+  are installed by the user, not distributed by Topotrack.
+
+No code was copied from GPL-licensed projects. Where a method follows a
+published paper, the paper is cited in the source code.
