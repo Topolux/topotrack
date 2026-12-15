@@ -24,6 +24,7 @@ from scipy.optimize import linear_sum_assignment
 
 from .camera import Camera
 from .detect import BALL, PERSON, Detections
+from .pitch import Pitch
 
 CHI2_2DOF_99 = 9.21
 
@@ -177,15 +178,28 @@ class TrackerConfig:
     accel_sigma: float = 8.0
     min_measurement_sigma: float = 0.1  # metres
     feature_weight: float = 0.0  # weight of appearance distance in the cost
+    # Detections whose feet are more than this far outside the pitch lines are people
+    # in the stands or around the pitch, and are not tracked. None keeps them all.
+    pitch_margin: float | None = 6.0
+    # Detections whose ground position is this uncertain (standard deviation in metres,
+    # along the worst direction) are too far away to place and are not tracked.
+    max_measurement_sigma: float = 3.0
 
 
 class GroundTracker:
     """Track people on the pitch plane."""
 
-    def __init__(self, camera: Camera, fps: float, config: TrackerConfig | None = None) -> None:
+    def __init__(
+        self,
+        camera: Camera,
+        fps: float,
+        config: TrackerConfig | None = None,
+        pitch: Pitch | None = None,
+    ) -> None:
         self.camera = camera
         self.fps = float(fps)
         self.cfg = config or TrackerConfig()
+        self.pitch = pitch or Pitch()
         self.tracks: list[Track] = []
         self.finished: list[Track] = []
         self._next_id = 1
@@ -196,6 +210,14 @@ class GroundTracker:
         xy, cov, ok = pixel_to_pitch_cov(self.camera, uv, foot_pixel_sigma(dets.boxes))
         m = self.cfg.min_measurement_sigma**2
         cov = cov + m * np.eye(2)
+        if len(xy):
+            worst = np.sqrt(np.max(np.linalg.eigvalsh(np.nan_to_num(cov, nan=1e12)), axis=1))
+            ok &= worst <= self.cfg.max_measurement_sigma
+            if self.cfg.pitch_margin is not None:
+                lim = np.array([self.pitch.length / 2, self.pitch.width / 2])
+                ok &= (np.abs(np.nan_to_num(xy, nan=1e9)) <= lim + self.cfg.pitch_margin).all(
+                    axis=1
+                )
         return xy, cov, ok
 
     def _cost(self, tracks: list[Track], xy, cov, feats) -> np.ndarray:

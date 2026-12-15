@@ -293,3 +293,43 @@ def test_tracks_start_at_first_detection_and_roundtrip(tmp_path):
     csv = tmp_path / "tracks.csv"
     result.save(csv)
     assert len(load_tracks(csv, fps=25.0)) == len(result)
+
+
+def _box_at(cam, x, y, height=1.8):
+    """Pixel box of a person standing at pitch point (x, y)."""
+    uv, _ = cam.project([[x, y, 0.0], [x, y, height]])
+    (u0, v0), (_, v1) = uv
+    h = abs(v0 - v1)
+    return [u0 - 0.2 * h, v1, u0 + 0.2 * h, v0]
+
+
+def test_ground_tracker_drops_people_off_the_pitch():
+    cam = true_camera("pinhole")
+    pitch = Pitch()
+    tracker = GroundTracker(cam, 25, TrackerConfig(min_hits=1), pitch)
+    # One player on the pitch and one person 10 m beyond the touchline.
+    for f in range(5):
+        boxes = np.array([_box_at(cam, 5 + 0.1 * f, 0), _box_at(cam, 10, pitch.width / 2 + 10)])
+        dets = Detections(boxes, np.full(2, 0.9), np.full(2, PERSON))
+        out = tracker.update(dets, frame=f)
+    assert len(out) == 1
+    assert abs(out[0].xy[1]) < 1
+    # With no margin both are tracked.
+    tracker = GroundTracker(cam, 25, TrackerConfig(min_hits=1, pitch_margin=None), pitch)
+    for f in range(5):
+        boxes = np.array([_box_at(cam, 5 + 0.1 * f, 0), _box_at(cam, 10, pitch.width / 2 + 10)])
+        out = tracker.update(Detections(boxes, np.full(2, 0.9), np.full(2, PERSON)), frame=f)
+    assert len(out) == 2
+
+
+def test_ground_tracker_drops_uncertain_measurements():
+    cam = true_camera("pinhole")
+    boxes = np.array([_box_at(cam, 5, 0), _box_at(cam, 40, 25)])
+    dets = Detections(boxes, np.full(2, 0.9), np.full(2, PERSON))
+    _, cov, ok = GroundTracker(cam, 25, TrackerConfig(max_measurement_sigma=1e9))._measure(dets)
+    assert ok.all()
+    worst = np.sqrt(np.linalg.eigvalsh(cov).max(axis=1))
+    limit = float(worst.mean())
+    _, _, ok = GroundTracker(cam, 25, TrackerConfig(max_measurement_sigma=limit))._measure(dets)
+    assert ok.tolist() == [worst[0] <= limit, worst[1] <= limit]
+    assert not ok.all()

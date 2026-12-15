@@ -115,7 +115,7 @@ def track_frames(
     """
     pitch = pitch or Pitch()
     tcfg = tracker_config or TrackerConfig()
-    tracker = GroundTracker(camera, fps, tcfg)
+    tracker = GroundTracker(camera, fps, tcfg, pitch)
     ball = BallTracker(ball_config)
     ball_frames, ball_uv, ball_scores = [], [], []
 
