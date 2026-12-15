@@ -259,6 +259,55 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_evaluate(args) -> int:
+    import numpy as np
+
+    from topotrack.evaluate import (
+        align_pitch_frames,
+        evaluate_image,
+        evaluate_pitch,
+        load_mot,
+        load_pitch_records,
+        sequences_from_tracks,
+    )
+    from topotrack.tracking import load_tracks
+
+    if not args.mot_gt and not args.pitch_gt:
+        print("error: give --mot-gt and/or --pitch-gt", file=sys.stderr)
+        return 2
+    result = load_tracks(args.tracks)
+    f = result.column("frame")
+    if args.frames:
+        a, _, b = args.frames.partition(":")
+        frames = np.arange(int(a), int(b))
+    elif len(f):
+        frames = np.arange(int(f.min()), int(f.max()) + 1, args.step)
+    else:
+        frames = np.zeros(0, int)
+    image, pitch = sequences_from_tracks(result)
+    report = {
+        "tracks": str(args.tracks),
+        "frames": [int(frames[0]), int(frames[-1])] if len(frames) else [],
+    }
+    if args.mot_gt:
+        gt = load_mot(args.mot_gt, frame_offset=args.mot_frame_offset)
+        report["image"] = evaluate_image(gt, image, frames)
+    if args.pitch_gt:
+        gt = load_pitch_records(args.pitch_gt, frame_offset=args.pitch_frame_offset)
+        if args.align == "auto":
+            values, how = align_pitch_frames(gt, pitch.select(np.isin(pitch.frames, frames)))
+            gt.values = values
+            report["pitch_alignment"] = how
+        report["pitch"] = evaluate_pitch(
+            gt, pitch, tau=args.tau, match_m=args.match_m, frames=frames
+        )
+    text = json.dumps(report, indent=2, default=str)
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
 # --------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -335,6 +384,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_pitch_args(p)
     p.set_defaults(func=cmd_run)
 
+    p = sub.add_parser("evaluate", help="compare tracks with ground truth")
+    p.add_argument("tracks", help="tracks.parquet from track or run")
+    p.add_argument("--mot-gt", help="MOTChallenge gt.txt with image boxes")
+    p.add_argument("--mot-frame-offset", type=int, default=-1, help="added to MOT frames (-1)")
+    p.add_argument("--pitch-gt", help="pitch positions: game state JSON or CSV")
+    p.add_argument("--pitch-frame-offset", type=int, default=0)
+    p.add_argument(
+        "--align",
+        choices=["auto", "none"],
+        default="auto",
+        help="find the mirror and origin of the ground truth pitch axes (auto)",
+    )
+    p.add_argument("--frames", help="evaluate frames START:STOP (default: those tracked)")
+    p.add_argument("--step", type=int, default=1, help="frame step used when tracking")
+    p.add_argument("--tau", type=float, default=5.0, help="HOTA distance scale on the pitch, m")
+    p.add_argument("--match-m", type=float, default=2.0, help="match distance on the pitch, m")
+    p.add_argument("-o", "--output", help="write the results to this JSON file")
+    p.set_defaults(func=cmd_evaluate)
     return parser
 
 
