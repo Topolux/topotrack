@@ -86,56 +86,29 @@ def cmd_background(args) -> int:
 def cmd_calibrate(args) -> int:
     import cv2
 
-    from topotrack.autocalib import AutoCalibrationError, auto_calibrate
-    from topotrack.calibration import calibrate
     from topotrack.draw import draw_pitch_overlay
     from topotrack.io import background_image
+    from topotrack.pipeline import CalibrationFailed, calibrate_image
 
     pitch = _pitch(args)
     points = [p for p in _read_points(args.points, pitch) if None not in p.uv]
     checks = [p for p in _read_points(args.check_points, pitch) if None not in p.uv]
     image = background_image(args.source, args.frames)
-    h, w = image.shape[:2]
-
-    result = None
-    if points and args.no_lines:
-        result = calibrate(
+    try:
+        result = calibrate_image(
+            image,
             args.model,
-            (w, h),
+            pitch,
             points,
-            pitch=pitch,
+            checks,
+            use_lines=not args.no_lines,
+            placement=args.placement,
             distortion=args.distortion,
             free_principal_point=args.free_principal_point,
-            check_points=checks,
         )
-    else:
-        try:
-            result = auto_calibrate(
-                image,
-                args.model,
-                pitch=pitch,
-                placement=args.placement,
-                points=points,
-                check_points=checks,
-                distortion=args.distortion,
-                free_principal_point=args.free_principal_point,
-            )
-        except AutoCalibrationError as exc:
-            if len(points) >= 4:
-                print(f"Line refinement failed ({exc}); using the marked points only.")
-                result = calibrate(
-                    args.model,
-                    (w, h),
-                    points,
-                    pitch=pitch,
-                    distortion=args.distortion,
-                    free_principal_point=args.free_principal_point,
-                    check_points=checks,
-                )
-                result.notes.append("line refinement failed; points only")
-            else:
-                print(f"error: {exc}", file=sys.stderr)
-                return 2
+    except CalibrationFailed as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
     result.save(args.output)
     q = result.to_dict()["quality"]
@@ -236,6 +209,56 @@ def cmd_track(args) -> int:
     return 0
 
 
+def cmd_run(args) -> int:
+    from topotrack.detect import FileDetector, build_detector
+    from topotrack.io import video_info
+    from topotrack.pipeline import CalibrationFailed, run_pipeline
+
+    if not args.calibration and not args.model:
+        print("error: give --model to calibrate, or --calibration", file=sys.stderr)
+        return 2
+    pitch = _pitch(args) if not args.calibration else None
+    points = []
+    if args.points:
+        points = [p for p in _read_points(args.points, pitch or _pitch(args)) if None not in p.uv]
+    if args.detections:
+        detector = FileDetector(args.detections)
+    else:
+        detector = build_detector(
+            args.detector,
+            device=args.device,
+            tiles=not args.no_tiles,
+            tile_size=args.tile_size,
+            threshold=args.threshold,
+        )
+    info = video_info(args.source)
+    stop = args.stop if args.stop is not None else info.frame_count or None
+    try:
+        out = run_pipeline(
+            args.source,
+            args.out,
+            detector,
+            model=args.model,
+            calibration=args.calibration,
+            pitch=pitch,
+            points=points,
+            placement=args.placement,
+            start=args.start,
+            stop=stop,
+            step=args.step,
+            fps=args.fps,
+            birdseye=not args.no_birdseye,
+            csv=args.csv,
+            progress=_progress(stop),
+        )
+    except (CalibrationFailed, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for name, path in out.files.items():
+        print(f"{name}: {path}")
+    return 0
+
+
 # --------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -295,6 +318,22 @@ def build_parser() -> argparse.ArgumentParser:
     _add_detector_args(p)
     _add_range_args(p)
     p.set_defaults(func=cmd_track)
+
+    p = sub.add_parser("run", help="calibrate, track and write all outputs for one video")
+    p.add_argument("source", help="video file")
+    p.add_argument("--out", default="results", help="output folder (results)")
+    p.add_argument("--model", choices=["pinhole", "fisheye", "panorama"], help="camera model")
+    p.add_argument("--calibration", help="use this calibration.json instead of calibrating")
+    p.add_argument("--points", help="JSON with marked keypoints for the calibration")
+    p.add_argument("--placement", choices=["side", "end"], default="side")
+    p.add_argument("--detections", help="use detections saved by the detect command")
+    p.add_argument("--fps", type=float, help="frame rate, if the video reports a wrong one")
+    p.add_argument("--no-birdseye", action="store_true", help="skip the bird's-eye video")
+    p.add_argument("--csv", action="store_true", help="also write tracks.csv")
+    _add_detector_args(p)
+    _add_range_args(p)
+    _add_pitch_args(p)
+    p.set_defaults(func=cmd_run)
 
     return parser
 
