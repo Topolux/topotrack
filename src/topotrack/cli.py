@@ -16,6 +16,25 @@ def _add_pitch_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--width", type=float, default=68.0, help="pitch width in meters (68)")
 
 
+def _add_detector_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--detector",
+        default="rfdetr-medium",
+        choices=["rfdetr-nano", "rfdetr-small", "rfdetr-medium", "rfdetr-large"],
+        help="RF-DETR size; only the Apache-2.0 sizes are offered (rfdetr-medium)",
+    )
+    p.add_argument("--device", help="torch device, for example cpu, cuda or mps")
+    p.add_argument("--threshold", type=float, default=0.3, help="person score threshold")
+    p.add_argument("--no-tiles", action="store_true", help="no tiling (faster, misses the ball)")
+    p.add_argument("--tile-size", type=int, default=640)
+
+
+def _add_range_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--start", type=int, default=0, help="first frame")
+    p.add_argument("--stop", type=int, help="stop before this frame")
+    p.add_argument("--step", type=int, default=1, help="use every n-th frame")
+
+
 def _pitch(args):
     from topotrack.pitch import Pitch
 
@@ -137,6 +156,86 @@ def cmd_calibrate(args) -> int:
     return 0
 
 
+def _frame_range(args, info):
+    stop = args.stop if args.stop is not None else info.frame_count or None
+    return args.start, stop, args.step
+
+
+def _progress(total: int | None, every: int = 250):
+    def report(index: int) -> None:
+        if index % every == 0:
+            msg = f"frame {index}" + (f" / {total}" if total else "")
+            print(msg, file=sys.stderr, flush=True)
+
+    return report
+
+
+def cmd_detect(args) -> int:
+    from topotrack.detect import build_detector, save_detections
+    from topotrack.io import iter_frames, video_info
+
+    info = video_info(args.source)
+    detector = build_detector(
+        args.detector,
+        device=args.device,
+        tiles=not args.no_tiles,
+        tile_size=args.tile_size,
+        threshold=args.threshold,
+    )
+    start, stop, step = _frame_range(args, info)
+    report = _progress(stop)
+    frames, dets = [], []
+    for index, frame in iter_frames(args.source, start, stop, step):
+        frames.append(index)
+        dets.append(detector(frame))
+        report(index)
+    save_detections(args.output, frames, dets)
+    print(f"Detections of {len(frames)} frames written to {args.output}")
+    return 0
+
+
+def cmd_track(args) -> int:
+    from topotrack.calibration import load_calibration
+    from topotrack.detect import FileDetector, build_detector
+    from topotrack.io import iter_frames, video_info
+    from topotrack.tracking import track_frames
+
+    camera, pitch, _ = load_calibration(args.calibration)
+    info = video_info(args.source)
+    if tuple(camera.image_size) != tuple(info.size):
+        print(
+            f"The calibration is for {camera.image_size[0]}x{camera.image_size[1]} but the "
+            f"video is {info.width}x{info.height}.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.detections:
+        detector = FileDetector(args.detections)
+    else:
+        detector = build_detector(
+            args.detector,
+            device=args.device,
+            tiles=not args.no_tiles,
+            tile_size=args.tile_size,
+            threshold=args.threshold,
+        )
+    fps = args.fps or info.fps or 25.0
+    start, stop, step = _frame_range(args, info)
+    result = track_frames(
+        iter_frames(args.source, start, stop, step),
+        camera,
+        detector,
+        fps,
+        pitch,
+        progress=_progress(stop),
+    )
+    result.save(args.output)
+    persons = result.column("kind") == "person"
+    n_tracks = len(set(result.column("track_id")[persons].tolist()))
+    print(f"{n_tracks} person tracks, {len(result)} rows written to {args.output}")
+    return 0
+
+
 # --------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -179,6 +278,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overlay", help="write the background with the fitted pitch lines")
     _add_pitch_args(p)
     p.set_defaults(func=cmd_calibrate)
+
+    p = sub.add_parser("detect", help="detect people and the ball in every frame")
+    p.add_argument("source", help="video file")
+    p.add_argument("-o", "--output", default="detections.parquet", help=".parquet or .csv")
+    _add_detector_args(p)
+    _add_range_args(p)
+    p.set_defaults(func=cmd_detect)
+
+    p = sub.add_parser("track", help="track people and the ball on the pitch")
+    p.add_argument("source", help="video file")
+    p.add_argument("--calibration", required=True, help="calibration.json from calibrate")
+    p.add_argument("-o", "--output", default="tracks.parquet", help=".parquet or .csv")
+    p.add_argument("--detections", help="use detections saved by the detect command")
+    p.add_argument("--fps", type=float, help="frame rate, if the video reports a wrong one")
+    _add_detector_args(p)
+    _add_range_args(p)
+    p.set_defaults(func=cmd_track)
+
     return parser
 
 

@@ -28,6 +28,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+# RF-DETR object detector (Apache-2.0). Install the CPU or CUDA build of torch first if
+# you want to choose it yourself; see the README.
+detect = ["rfdetr>=1.13,<2"]
 
 [project.scripts]
 topotrack = "topotrack.cli:main"

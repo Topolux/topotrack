@@ -97,3 +97,94 @@ def draw_players(
     for k, i in enumerate(order):
         out[i] = boxes[k]
     return out
+
+
+# --------------------------------------------------------------------------- scenes
+TEAM_COLORS_BGR = ((40, 40, 200), (230, 230, 230))  # red, white
+KEEPER_COLORS_BGR = ((0, 220, 220), (200, 120, 20))  # yellow, blue
+REFEREE_COLOR_BGR = (20, 20, 20)  # black
+
+
+class SyntheticScene:
+    """A short synthetic match: moving players, two keepers, a referee and a ball.
+
+    ``positions`` has shape (T, K, 2) in pitch metres; ``team`` (K,) is 0/1 for the two
+    teams and -1 for the referee; ``roles`` (K,) names each person's role. The keeper
+    of team 0 stands in the left penalty area, the keeper of team 1 in the right one,
+    and team 0 plays on the left half on average.
+    """
+
+    def __init__(
+        self,
+        n_frames: int = 50,
+        fps: float = 25.0,
+        players_per_team: int = 4,
+        speed: float = 4.0,
+        seed: int = 0,
+        pitch: Pitch | None = None,
+    ) -> None:
+        self.pitch = pitch or Pitch()
+        self.fps = fps
+        rng = np.random.default_rng(seed)
+        hx, hy = self.pitch.length / 2, self.pitch.width / 2
+        starts, team, roles, colors = [], [], [], []
+        for t, sign in ((0, -1), (1, 1)):
+            for _ in range(players_per_team):
+                starts.append([sign * rng.uniform(5, hx - 22), rng.uniform(-hy + 8, hy - 8)])
+                team.append(t)
+                roles.append("player")
+                colors.append(TEAM_COLORS_BGR[t])
+            starts.append([sign * (hx - 6), rng.uniform(-5, 5)])
+            team.append(t)
+            roles.append("goalkeeper")
+            colors.append(KEEPER_COLORS_BGR[t])
+        starts.append([rng.uniform(-5, 5), rng.uniform(-10, 10)])
+        team.append(-1)
+        roles.append("referee")
+        colors.append(REFEREE_COLOR_BGR)
+        starts = np.array(starts, float)
+        k = len(starts)
+        heading = rng.uniform(0, 2 * np.pi, k)
+        turn = rng.normal(0, 0.03, k)
+        speeds = speed * rng.uniform(0.5, 1.0, k)
+        speeds[np.array(roles) == "goalkeeper"] *= 0.3
+        dt = 1.0 / fps
+        pos = np.zeros((n_frames, k, 2))
+        p = starts.copy()
+        for i in range(n_frames):
+            pos[i] = p
+            heading = heading + turn
+            p = p + dt * speeds[:, None] * np.column_stack([np.cos(heading), np.sin(heading)])
+        self.positions = pos
+        self.team = np.array(team)
+        self.roles = np.array(roles)
+        self.colors = colors
+        b0 = np.array([rng.uniform(-10, 10), rng.uniform(-10, 10)])
+        bv = rng.normal(0, 1, 2)
+        bv = 8.0 * bv / np.linalg.norm(bv)
+        self.ball = b0 + np.arange(n_frames)[:, None] * dt * bv
+
+    @property
+    def n_frames(self) -> int:
+        return len(self.positions)
+
+    def frames(self, camera: Camera, seed: int = 0, ball_radius_m: float = 0.11):
+        """Yield ``(index, image, boxes, ball_box)`` for every frame.
+
+        ``boxes`` (K, 4) are the true person boxes (NaN when not visible) and
+        ``ball_box`` (4,) the true ball box.
+        """
+        background = render_pitch(camera, self.pitch, seed=seed)
+        for i in range(self.n_frames):
+            img = background.copy()
+            boxes = np.array(draw_players(img, camera, self.positions[i], self.colors), float)
+            bx, by = self.ball[i]
+            c, ok = camera.project([[bx, by, ball_radius_m]])
+            e, _ = camera.project([[bx + ball_radius_m, by, ball_radius_m]])
+            r = max(2.0, abs(e[0, 0] - c[0, 0]))
+            if ok[0]:
+                cv2.circle(img, (int(c[0, 0]), int(c[0, 1])), int(round(r)), (250, 250, 250), -1)
+                ball_box = np.array([c[0, 0] - r, c[0, 1] - r, c[0, 0] + r, c[0, 1] + r])
+            else:
+                ball_box = np.full(4, np.nan)
+            yield i, img, boxes, ball_box

@@ -74,3 +74,63 @@ def test_calibrate_command(tmp_path):
     assert raw["method"] == "points+lines"
     assert raw["quality"]["check_rmse_m"] < 0.3
     assert ground_error(cam, camera) < 0.15
+
+
+def test_track_command_with_saved_detections(tmp_path):
+    import json
+
+    import cv2
+    import numpy as np
+    import pyarrow.parquet as pq
+    from helpers import true_camera
+
+    from topotrack.detect import PERSON, Detections, save_detections
+    from topotrack.synthetic import SyntheticScene
+
+    cam = true_camera("pinhole")
+    scene = SyntheticScene(n_frames=12, players_per_team=3, seed=2)
+    video = tmp_path / "match.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 25.0, cam.image_size)
+    frames, dets = [], []
+    w, h = cam.image_size
+    for i, img, boxes, _ in scene.frames(cam):
+        writer.write(img)
+        ok = np.isfinite(boxes).all(axis=1)
+        ok[ok] = (boxes[ok, 0] >= 0) & (boxes[ok, 2] < w) & (boxes[ok, 3] < h)
+        frames.append(i)
+        dets.append(Detections(boxes[ok], np.full(ok.sum(), 0.9), np.full(ok.sum(), PERSON)))
+    writer.release()
+    save_detections(tmp_path / "dets.parquet", frames, dets)
+    calib = tmp_path / "calibration.json"
+    calib.write_text(json.dumps({"camera": cam.to_dict(), "pitch": scene.pitch.to_dict()}))
+    out = tmp_path / "tracks.parquet"
+    rc = main(
+        [
+            "track", str(video), "--calibration", str(calib),
+            "--detections", str(tmp_path / "dets.parquet"), "-o", str(out),
+        ]
+    )  # fmt: skip
+    assert rc == 0
+    table = pq.read_table(out)
+    assert table.num_rows > 0
+    assert set(table.column("kind").to_pylist()) == {"person"}
+
+
+def test_track_command_rejects_wrong_video_size(tmp_path, capsys):
+    import json
+
+    import cv2
+    import numpy as np
+    from helpers import true_camera
+
+    cam = true_camera("pinhole")
+    video = tmp_path / "small.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 25.0, (320, 240))
+    for _ in range(3):
+        writer.write(np.zeros((240, 320, 3), np.uint8))
+    writer.release()
+    calib = tmp_path / "calibration.json"
+    calib.write_text(json.dumps({"camera": cam.to_dict(), "pitch": {"length": 105, "width": 68}}))
+    rc = main(["track", str(video), "--calibration", str(calib), "--detections", "x.parquet"])
+    assert rc == 2
+    assert "1920x1080" in capsys.readouterr().err

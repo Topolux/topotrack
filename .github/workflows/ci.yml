@@ -63,3 +63,27 @@ jobs:
           /tmp/lic/bin/pip install .
       - name: Check dependency licenses
         run: /tmp/lic/bin/python tools/check_licenses.py --overrides tools/license_overrides.toml --verbose
+
+  detector:
+    # Installs the optional detector (RF-DETR on CPU torch), checks the licenses of
+    # everything it pulls in, and runs the detector once on a test image.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Topotrack with the detector into a clean environment
+        run: |
+          python -m venv /tmp/det
+          /tmp/det/bin/pip install --upgrade pip
+          /tmp/det/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          /tmp/det/bin/pip install ".[detect]"
+      - name: Check dependency licenses
+        run: /tmp/det/bin/python tools/check_licenses.py --overrides tools/license_overrides.toml --verbose
+      - name: Run the detector once
+        env:
+          TOPOTRACK_DETECTOR_TEST: "1"
+        run: |
+          /tmp/det/bin/pip install pytest
+          /tmp/det/bin/python -m pytest tests/test_detector_real.py -v
