@@ -20,6 +20,16 @@ licensed, so the tool can be used in research and in commercial products.
 pip install "topotrack @ git+https://github.com/Topolux/topotrack"
 ```
 
+Detection needs the optional RF-DETR detector and PyTorch. Install the PyTorch build
+for your machine first (CPU, CUDA or Apple MPS, see pytorch.org), then:
+
+```bash
+pip install "topotrack[detect] @ git+https://github.com/Topolux/topotrack"
+```
+
+The CUDA builds of PyTorch pull in NVIDIA's own runtime libraries, which are under
+NVIDIA's license, not an open source one. The CPU build has no such parts.
+
 ## Calibrate the camera
 
 The camera is calibrated once per fixed camera position. Topotrack builds a background
@@ -52,6 +62,38 @@ check point error on the pitch in meters and in pixels.
 
 Check `overlay.jpg`: the red lines are the fitted pitch markings. If automatic
 calibration cannot fit the lines well, it stops and asks for marked points.
+
+## Detect and track
+
+```bash
+# Detect people and the ball in every frame and track them on the pitch
+topotrack track match.mp4 --calibration calibration.json -o tracks.parquet
+
+# Or keep the detections, to try tracking settings without running the detector again
+topotrack detect match.mp4 -o detections.parquet --device cuda
+topotrack track match.mp4 --calibration calibration.json --detections detections.parquet
+```
+
+The detector is RF-DETR with COCO weights. Only the sizes released under Apache-2.0 are
+offered: `rfdetr-nano`, `rfdetr-small`, `rfdetr-medium` (default) and `rfdetr-large`.
+The frame is also cut into overlapping 640 px tiles, so the small ball is found; this
+costs time, and `--no-tiles` turns it off.
+
+People are tracked on the pitch plane in meters. The pixel error of each detection is
+carried to the pitch through the camera model, so the tracker knows that far players
+are measured less precisely. Teams come from the shirt colors; players whose colors
+fit neither team are goalkeepers when they stay in a penalty area, and referees
+otherwise. The ball is tracked in the image, and gaps of up to 12 frames are filled.
+
+`tracks.parquet` has one row per track and frame: `frame`, `time`, `track_id`, `kind`
+(`person` or `ball`), the box `x0, y0, x1, y1`, `score`, the pitch position `x, y`,
+its covariance `cov_xx, cov_xy, cov_yy`, `detected`, `interpolated`, `team` (0, 1, or
+-1) and `role` (`player`, `goalkeeper`, `referee`, `unknown`, `ball`). The ball's pitch
+position is its ground projection, which is only right while the ball is on the
+ground.
+
+The COCO weights are not trained on football. Fine-tuning on football footage would
+help most with the ball and with players in crowded scenes.
 
 ## Pitch coordinates
 
